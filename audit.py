@@ -7,6 +7,7 @@ and flags public listeners + risky sshd defaults.
 
 import argparse
 import json
+import os
 import re
 import shutil
 import socket
@@ -14,6 +15,11 @@ import ssl
 import subprocess
 import sys
 from datetime import datetime, timezone
+
+from authorized_keys_check import audit_file
+from fail2ban_check import query_sshd_jail
+from sysctl_check import check_live_sysctl
+from systemd_check import get_failed_units
 
 
 WILDCARD_ADDRS = {"0.0.0.0", "*", "::", "[::]"}
@@ -151,6 +157,24 @@ def collect_live(allowed_ports, tls_host=None):
     return report
 
 
+def collect_services(report):
+    """Add service-level checks: failed units, sshd bans, kernel settings, root's keys."""
+    report["failed_units"] = get_failed_units()
+    report["sshd_bans"] = query_sshd_jail()
+    report["sysctl_issues"] = check_live_sysctl()
+    keys = os.path.expanduser("~/.ssh/authorized_keys")
+    try:
+        report["key_issues"] = audit_file(keys) if os.path.exists(keys) else []
+    except OSError as exc:
+        report["key_issues"] = [f"cannot read {keys}: {exc.strerror}"]
+    return report
+
+
+def has_findings(report):
+    keys = ("unexpected_public", "sshd_issues", "failed_units", "sysctl_issues", "key_issues")
+    return any(report.get(k) for k in keys)
+
+
 def print_human(report):
     pub = [x for x in report["listeners"] if x["public"]]
     print(f"public listeners: {len(pub)} (total sockets: {len(report['listeners'])})")
@@ -174,6 +198,15 @@ def print_human(report):
         else:
             print(f"\ntls ({tls['host']}): expires {tls['expires']} ({tls['days_left']} days left)")
 
+    for title, key in (("failed units", "failed_units"), ("kernel settings", "sysctl_issues"), ("ssh keys", "key_issues")):
+        if key in report:
+            print(f"\n{title}: {len(report[key]) or 'ok'}")
+            for msg in report[key]:
+                print(f" - {msg}")
+    if report.get("sshd_bans"):
+        bans = report["sshd_bans"]
+        print(f"\nfail2ban sshd: {bans['currently_banned']} banned now, {bans['total_banned']} total")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Audit public ports, sshd settings, and TLS expiry.")
@@ -183,6 +216,7 @@ def main():
         help="comma-separated list of expected public ports (default: 22,80,443)",
     )
     parser.add_argument("--tls", help="optional domain to check TLS cert days remaining")
+    parser.add_argument("--services", action="store_true", help="also check systemd, fail2ban, sysctl and SSH keys")
     parser.add_argument("--json", action="store_true", help="print JSON output")
     args = parser.parse_args()
 
@@ -191,13 +225,14 @@ def main():
         allowed = set(COMMON_PUBLIC_PORTS)
 
     report = collect_live(allowed, tls_host=args.tls)
+    if args.services:
+        collect_services(report)
     if args.json:
         print(json.dumps(report, indent=2))
     else:
         print_human(report)
 
-    has_findings = bool(report["unexpected_public"] or report["sshd_issues"])
-    sys.exit(1 if has_findings else 0)
+    sys.exit(1 if has_findings(report) else 0)
 
 
 if __name__ == "__main__":

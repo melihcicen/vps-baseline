@@ -12,3 +12,6 @@ requires-python = ">=3.10"
 
 [project.scripts]
 vps-audit = "audit:main"
+
+[tool.setuptools]
+py-modules = ["audit", "authorized_keys_check", "fail2ban_check", "sysctl_check", "systemd_check"]
