@@ -25,6 +25,14 @@ from systemd_check import get_failed_units
 WILDCARD_ADDRS = {"0.0.0.0", "*", "::", "[::]"}
 COMMON_PUBLIC_PORTS = {22, 80, 443}
 
+# Substrings that mark an algorithm as weak in `sshd -T` output.
+# HMAC-SHA1 is left alone on purpose: HMAC does not depend on SHA-1 collision resistance.
+WEAK_SSH_ALGORITHMS = {
+    "ciphers": ("ciphers", ("cbc", "3des", "arcfour", "blowfish", "cast128")),
+    "macs": ("MACs", ("md5", "ripemd", "-96")),
+    "kexalgorithms": ("key exchange", ("sha1",)),
+}
+
 
 def run_cmd(cmd):
     try:
@@ -104,6 +112,11 @@ def evaluate_sshd(cfg):
     max_tries = cfg.get("maxauthtries")
     if max_tries and max_tries.isdigit() and int(max_tries) > 4:
         issues.append(f"sshd: maxauthtries is {max_tries} (recommend <= 4)")
+
+    for key, (label, markers) in WEAK_SSH_ALGORITHMS.items():
+        weak = [a for a in cfg.get(key, "").split(",") if a and any(m in a for m in markers)]
+        if weak:
+            issues.append(f"sshd: weak {label} enabled: {', '.join(weak)}")
 
     return issues
 

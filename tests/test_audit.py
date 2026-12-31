@@ -51,6 +51,29 @@ class AuditParserTests(unittest.TestCase):
         clean_issues = evaluate_sshd(parse_sshd_config(SAMPLE_SSHD_LOCKED))
         self.assertEqual(clean_issues, [])
 
+    def test_sshd_flags_weak_crypto_algorithms(self):
+        cfg = parse_sshd_config(SAMPLE_SSHD_LOCKED + """
+ciphers chacha20-poly1305@openssh.com,aes256-ctr,aes128-cbc,3des-cbc
+macs hmac-sha2-256-etm@openssh.com,hmac-md5,hmac-sha1-96
+kexalgorithms curve25519-sha256,diffie-hellman-group14-sha256,diffie-hellman-group1-sha1
+""")
+        self.assertEqual(
+            evaluate_sshd(cfg),
+            [
+                "sshd: weak ciphers enabled: aes128-cbc, 3des-cbc",
+                "sshd: weak MACs enabled: hmac-md5, hmac-sha1-96",
+                "sshd: weak key exchange enabled: diffie-hellman-group1-sha1",
+            ],
+        )
+
+    def test_sshd_modern_defaults_pass_crypto_checks(self):
+        cfg = parse_sshd_config(SAMPLE_SSHD_LOCKED + """
+ciphers chacha20-poly1305@openssh.com,aes128-ctr,aes256-gcm@openssh.com
+macs umac-128-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1
+kexalgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,ecdh-sha2-nistp256
+""")
+        self.assertEqual(evaluate_sshd(cfg), [])
+
 
 if __name__ == "__main__":
     unittest.main()

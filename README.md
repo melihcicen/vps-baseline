@@ -6,7 +6,7 @@ Years ago a Windows game server box I ran got hit through an exposed remote mana
 
 ## Files
 
-- `audit.py` — parses `ss -tulnp`, `sshd -T`, and `ufw status`. Flags anything listening on a public interface outside `--allow` (defaults to `22,80,443`), checks `sshd` settings (`PermitRootLogin`, `PasswordAuthentication`, `MaxAuthTries`), and optionally checks TLS certificate expiry (`--tls example.com`). Exits `1` if warnings are found so it can be run from cron.
+- `audit.py` — parses `ss -tulnp`, `sshd -T`, and `ufw status`. Flags anything listening on a public interface outside `--allow` (defaults to `22,80,443`), checks `sshd` settings (`PermitRootLogin`, `PasswordAuthentication`, `MaxAuthTries`, and weak ciphers, MACs or key exchange algorithms such as CBC modes, `hmac-md5` or `diffie-hellman-group1-sha1`), and optionally checks TLS certificate expiry (`--tls example.com`). Exits `1` if warnings are found so it can be run from cron.
 - `harden-ubuntu.sh` — Ubuntu 22.04 / 24.04 first-boot script. Writes an `/etc/ssh/sshd_config.d/90-baseline.conf` drop-in, validates with `sshd -t` (rolls back automatically if invalid), enables UFW with SSH rate-limiting, and applies basic `rp_filter` / `tcp_syncookies` sysctl settings. Refuses to disable password auth if no `authorized_keys` file exists on disk.
 
 ## Usage
